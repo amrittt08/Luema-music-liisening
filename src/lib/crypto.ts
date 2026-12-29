@@ -95,3 +95,49 @@ export function passwordStrength(password: string): PasswordStrength {
   const labels = ['Too short', 'Weak', 'Fair', 'Good', 'Strong']
   return { score: capped, label: labels[capped] }
 }
+
+
+const COMMON_PASSWORDS = new Set([
+  'password',
+  'password1',
+  'password123',
+  '12345678',
+  '123456789',
+  'qwerty123',
+  'qwertyuiop',
+  'letmein1',
+  'iloveyou',
+  'admin123',
+  'welcome1',
+  'abc12345',
+  'lumen1234',
+])
+
+/**
+ * Shared password policy for signup, password changes and resets. Returns a
+ * human-readable problem, or null when the password is acceptable.
+ */
+export function passwordIssue(
+  password: string,
+  context?: { email?: string; name?: string },
+): string | null {
+  if (password.length < 8) return 'Use at least 8 characters.'
+  if (password.length > 128) return 'Keep your password under 128 characters.'
+
+  const lower = password.toLowerCase()
+  if (COMMON_PASSWORDS.has(lower)) {
+    return 'That password is too common. Choose something unique.'
+  }
+
+  const local = context?.email?.split('@')[0]?.toLowerCase()
+  if (local && local.length >= 3 && lower.includes(local)) {
+    return 'Avoid putting your email address in your password.'
+  }
+
+  const first = context?.name?.trim().toLowerCase().split(/\s+/)[0]
+  if (first && first.length >= 3 && lower.includes(first)) {
+    return 'Avoid putting your name in your password.'
+  }
+
+  return null
+}

@@ -12,7 +12,7 @@ const CARD = 'rounded-2xl border border-white/[0.07] bg-white/[0.02] p-5 sm:p-6'
 const INPUT_CLASS = 'field-input'
 
 export default function Account() {
-  const { user, updateName, changePassword, deleteAccount, logout } = useAuth()
+  const { user, sessionInfo, updateName, changePassword, deleteAccount, logout } = useAuth()
   const { likes, history, stop } = usePlayer()
   const navigate = useNavigate()
 
@@ -37,6 +37,15 @@ export default function Account() {
     month: 'long',
     year: 'numeric',
   }).format(new Date(user.createdAt))
+
+  const sessionExpiry = sessionInfo
+    ? new Intl.DateTimeFormat('en-GB', {
+        day: 'numeric',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+      }).format(new Date(sessionInfo.expiresAt))
+    : null
 
   const handleName = (event: FormEvent) => {
     event.preventDefault()
@@ -146,7 +155,7 @@ export default function Account() {
             </div>
             <p className="mt-2 text-[11.5px] text-muted">This is the name shown on your account.</p>
 
-            <form onSubmit={handleName} className="mt-5 space-y-4">
+            <form onSubmit={handleName} aria-label="Profile" className="mt-5 space-y-4">
               <div>
                 <label
                   htmlFor="account-name"
@@ -201,7 +210,7 @@ export default function Account() {
               Stored as a salted PBKDF2 hash — never in plain text.
             </p>
 
-            <form onSubmit={handlePassword} className="mt-5 space-y-4">
+            <form onSubmit={handlePassword} aria-label="Change password" className="mt-5 space-y-4">
               <Field
                 label="Current password"
                 type="password"
@@ -252,7 +261,7 @@ export default function Account() {
             </p>
 
             {confirmDelete ? (
-              <form onSubmit={handleDelete} className="mt-4 space-y-3">
+              <form onSubmit={handleDelete} aria-label="Delete account" className="mt-4 space-y-3">
                 <div>
                   <label
                     htmlFor="delete-password"
@@ -331,10 +340,27 @@ export default function Account() {
               </div>
             </div>
 
+            <div className="mt-5 rounded-xl border border-white/[0.07] bg-white/[0.02] px-3.5 py-3">
+              <p className="text-[9.5px] uppercase tracking-[0.16em] text-muted/60">
+                Current session
+              </p>
+              <p className="mt-1.5 text-[11.5px] text-cream/85">
+                {sessionExpiry ? `Expires ${sessionExpiry}` : 'No active session'}
+              </p>
+              <p className="mt-0.5 text-[10.5px] text-muted/70">
+                {sessionInfo?.remember
+                  ? 'Remembered on this device for up to 30 days'
+                  : 'Ends when this browser closes (12-hour cap)'}
+              </p>
+              <p className="mt-1 flex items-center gap-1.5 text-[10.5px] text-emerald-300/80">
+                <Check className="h-3 w-3" /> Verified with a one-time email code
+              </p>
+            </div>
+
             <button
               type="button"
               onClick={signOut}
-              className="mt-5 flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-white/12 bg-white/[0.03] text-[12px] text-cream transition hover:border-white/25 hover:bg-white/[0.06]"
+              className="mt-4 flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-white/12 bg-white/[0.03] text-[12px] text-cream transition hover:border-white/25 hover:bg-white/[0.06]"
             >
               <LogOut className="h-3.5 w-3.5" /> Sign out
             </button>
@@ -348,8 +374,11 @@ export default function Account() {
               the account record stays until you delete it.
             </p>
             <ul className="mt-3 space-y-1.5 text-[11px] text-muted/70">
-              <li>• Session expiry: 30 days when “Keep me signed in”, otherwise 12 hours.</li>
+              <li>• Every sign-in needs a password plus a six-digit email code.</li>
+              <li>• Codes: single-use, hashed at rest, 5-minute expiry, 5 attempts, resend limits.</li>
               <li>• Passwords: PBKDF2-SHA-256, 120,000 iterations, 16-byte salt.</li>
+              <li>• Password changes rotate the session version, invalidating stale sessions.</li>
+              <li>• Five wrong passwords lock sign-in for 60 seconds.</li>
               <li>• Audio: generated locally with the Web Audio API.</li>
             </ul>
           </section>

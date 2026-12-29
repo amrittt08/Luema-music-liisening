@@ -3,9 +3,9 @@
 A cinematic listening room for generative ambient sessions, curated mixes and late-night radio.
 Built with React 19, TypeScript, Vite and Tailwind CSS v4.
 
-The app includes a complete **login system** (sign in, sign up, password recovery, session
-persistence, guarded routes, account settings) plus a working listening room whose audio is
-synthesised live in the browser with the Web Audio API — no audio files, no backend.
+The app pairs a working **two-step login system** — password, then a six-digit one-time code —
+with a listening room whose audio is synthesised live in the browser using the Web Audio API. There
+are no audio files and no backend.
 
 ## Quick start
 
@@ -30,53 +30,75 @@ Seeded automatically on first load:
 | --------------- | ----------- |
 | `demo@lumen.fm` | `lumen1234` |
 
-The login screen also has a **“Continue with the demo account”** button, or you can create a real
-account from `/signup` — accounts live in the browser, so anything works.
+Signing in is two steps. After the password, a six-digit code appears in the **Prototype inbox** panel
+on the verification screen — enter it to finish. (This build has no mail service, so the code is
+shown instead of emailed.) You can also create your own account from `/signup`; the same inbox panel
+provides the verification code.
 
-## The login system
+## Sign-in and security
 
-| Route              | Access           | What it does                                                        |
-| ------------------ | ---------------- | ------------------------------------------------------------------- |
-| `/login`           | Signed-out only  | Email + password, remember-me, show/hide password, demo shortcut     |
-| `/signup`          | Signed-out only  | Name, email, password + confirmation, strength meter, terms consent |
-| `/forgot-password` | Signed-out only  | Simulated reset email with a success state                          |
-| `/account`         | Signed-in only   | Rename, change password, delete account, session details            |
-| everything else    | Signed-in only   | Home, Explore, Radio, Library, Liked                                |
+```
+password ──▶ six-digit email code ──▶ session created
+```
 
-Behaviour worth knowing:
+| Route              | Access          | What it does                                                              |
+| ------------------ | --------------- | ------------------------------------------------------------------------- |
+| `/login`           | Signed out only | Email + password, remember-me, then a one-time code                       |
+| `/signup`          | Signed out only | Creates an unverified account, then verifies the email with a code        |
+| `/forgot-password` | Signed out only | OTP-verified password reset (no email link needed)                        |
+| `/account`         | Signed in only  | Rename, change password, delete account, inspect the current session      |
+| everything else    | Signed in only  | Home, Explore, Radio, Library, Liked                                      |
 
-- **Guarded routes.** `RequireAuth` blocks the room and redirects to `/login`, remembering the page
-  you wanted; after signing in you land back on it. `GuestOnly` sends signed-in listeners away from
-  the auth screens.
-- **Sessions.** “Keep me signed in” stores the session in `localStorage` for 30 days; without it the
-  session lives in `sessionStorage` and expires after 12 hours (or when the tab closes).
-- **Passwords.** Every account gets a random 16-byte salt and a PBKDF2-SHA-256 digest with 120,000
-  iterations. Verification is a constant-time comparison. Plain-text passwords are never stored or
-  logged.
-- **Per-account library.** Likes and listening history are namespaced by user id; the player is
-  remounted when the account changes, which reloads that listener’s data and tears down any audio
-  from the previous session.
-- **Account management.** Rename yourself, change your password (requires the current one), or
-  delete the account and all of its library data.
-- **Cross-tab sync.** Signing out in one tab signs out the others via the `storage` event.
-- **Demo login errors.** Invalid credentials return a deliberately generic message, and the form
-  reports inline field errors with `aria-invalid` / `aria-describedby`.
+### Two-step verification (OTP)
+
+- **Codes** are six digits generated with `crypto.getRandomValues` and rejection sampling, so every
+  digit is uniformly distributed.
+- **At rest** only a salted PBKDF2-SHA-256 hash of the code is kept; the plaintext exists just long
+  enough to paint the prototype inbox. The pending challenge lives in memory only, so a page reload
+  discards it and the password step has to be passed again.
+- **Single use, short lived.** Codes expire after 5 minutes, allow 5 attempts, and are invalidated as
+  soon as they succeed or a new code is issued.
+- **Resend limits.** A new code can be requested after a 30-second cooldown, up to four times per
+  challenge; each resend resets the attempt counter but invalidates the previous code.
+- **Signup requires verification.** The account is written as `verified: false` and no session is
+  issued until the email code is accepted.
+- **Reset is code-verified.** `/forgot-password` issues a code before letting the listener choose a
+  new password. Completing the reset bumps the account’s password version and clears existing
+  sessions. The flow behaves identically for unknown addresses, so it cannot be used to enumerate
+  registered emails.
+- **Demo inbox.** Because there is no mail provider, the code is displayed in a clearly labelled
+  panel. In production the same step sends the code to the address and never renders it.
+
+### Other protections
+
+| Control                      | Behaviour                                                                 |
+| ---------------------------- | ------------------------------------------------------------------------- |
+| Password storage             | Random 16-byte salt, PBKDF2-SHA-256, 120,000 iterations, constant-time check |
+| Password policy              | 8–128 characters; blocks common passwords, and names/email inside passwords |
+| Credential lockout           | 5 failed passwords → 60-second lockout with a countdown                     |
+| Error messages               | Password failures return one generic message (no account enumeration)      |
+| Session storage              | Remembered for 30 days in `localStorage`, otherwise 12 hours in `sessionStorage` |
+| Session versioning           | Password change/reset bumps a version; stale sessions fail their restore check |
+| OTP attempts                 | 5 per code, then “start over” — a new password attempt is required         |
+| Library isolation            | Likes/history are namespaced per account; the player remounts on account change |
+| Cross-tab sync               | Signing out in one tab signs out the others via the `storage` event        |
+| Accessibility                | Labelled fields, `aria-invalid`/`aria-describedby`, focus styles, live errors |
 
 ### ⚠️ Prototype security model
 
-There is no server in this repository. Auth state, hashes and sessions are kept in browser storage,
-so this is a UX-complete demonstration, **not** production authentication: any script on the page
-can read `localStorage`, and hashes can be attacked offline.
+There is no server in this repository. Accounts, hashes, throttles and sessions live in browser
+storage, so this is a UX-complete demonstration, **not** production authentication: any script on the
+page can read `localStorage`, and client-side rate limits can be bypassed.
 
-For production, keep the same screens and move the trust boundary to a backend:
+For production, keep these screens and move the trust boundary to a backend:
 
-1. Hash with Argon2id/bcrypt server-side; never ship password material to the client.
-2. Use short-lived, `HttpOnly`, `Secure`, `SameSite` session cookies or rotating refresh tokens.
-3. Add rate limiting, lockouts and bot protection on login; verify emails on signup.
-4. Send single-use, expiring reset tokens by email; never reveal whether an email exists.
-5. Serve over HTTPS with a strict CSP; add CSRF protection for cookie-based sessions.
+1. Verify passwords and OTPs server-side; use Argon2id/bcrypt for passwords and store only hashed codes.
+2. Email the codes from the server, with per-account and per-IP rate limits, lockouts and bot checks.
+3. Issue short-lived `HttpOnly`, `Secure`, `SameSite` session cookies or rotating refresh tokens.
+4. Add email-verification tokens, CSRF protection, audit logging and alerting on failed sign-ins.
+5. Serve over HTTPS with a strict CSP, and never ship the demo-inbox behaviour to production.
 
-The forgot-password screen intentionally explains that no email is sent in this prototype.
+The forgot-password screen intentionally explains that codes are shown locally in this build.
 
 ## The listening room
 
@@ -103,21 +125,21 @@ is real-time synthesis, so sessions never sound exactly the same twice.
 ```
 src/
   App.tsx                  routes, auth provider, keyed player provider
-  index.css                Tailwind v4 theme, form fields, animations
+  data/catalog.ts          sessions, playlists, stations, preset metadata
+  lib/
+    auth.tsx               signup/login, OTP verification, sessions, resets, account edits
+    otp.ts                 code generation, expiry/resend limits, challenge model
+    crypto.ts              PBKDF2 hashing, salts, password policy, strength meter
+    player.tsx             playback state, queue, likes, history
+    audio.ts               Web Audio generative engine
+    storage.ts             safe localStorage helpers
   components/
-    auth/                  AuthShell, Field, FormAlert
+    auth/                  AuthShell, Field, FormAlert, OtpChallenge
     AppLayout.tsx          sidebar + topbar + player shell
     PlayerBar.tsx          transport, waveform, volume, visualiser
     SessionCard.tsx        catalogue cards with play/like state
     ProtectedRoute.tsx     RequireAuth / GuestOnly
     ...
-  data/catalog.ts          sessions, playlists, stations, presets metadata
-  lib/
-    auth.tsx               AuthProvider: signup/login/logout, sessions, account edits
-    crypto.ts              PBKDF2 hashing, salt generation, strength meter
-    player.tsx             playback state, queue, likes, history
-    audio.ts               Web Audio generative engine
-    storage.ts             safe localStorage helpers
   pages/                   Login, Signup, ForgotPassword, Home, Explore, Radio,
                            Library, Liked, Account, NotFound
 public/
@@ -128,6 +150,7 @@ public/
 ## Notes and limitations
 
 - Audio starts after a user gesture, as required by browser autoplay policies.
+- Codes are surfaced in a prototype inbox; wire `/src/lib/auth.tsx` to your mail provider to send them.
+- Email changes and server-side audit logging are out of scope for a backend-less prototype.
 - The catalogue, artwork treatments and curator names are fictional.
-- Email changes and real password-reset delivery are out of scope for a backend-less prototype.
 - Fonts (Instrument Serif, Inter) load from Google Fonts with system fallbacks.
